@@ -1,0 +1,278 @@
+	.org $4000
+
+; zero-page variables
+x1	=	$fa
+y1	=	$fb
+x2	=	$fc
+y2	=	$fd
+color	=	$fe
+ch	=	$ff
+src	=	$ce 	; pointer to source address (2 bytes)
+dst	=	$eb 	; pointer to destination address (2 bytes)
+
+dgr_init	=	$6000
+dgr_exit	=	$6003
+dgr_cls		=	$6006
+dgr_plot	=	$6009
+dgr_hline	=	$600c
+dgr_vline	=	$600f
+dgr_rect	=	$6012
+dgr_fillrect	=	$6015
+dgr_pixmap	=	$6018
+dgr_bitmap	=	$601b
+dgr_putc	=	$601e
+dgr_puts	=	$6021
+
+; applesoft basic tokens
+bas_gr		=	$88
+bas_text	=	$89
+bas_plot	=	$8d
+bas_hlin	=	$8e
+bas_vlin	=	$8f
+bas_draw	=	$94
+bas_xdraw	=	$95
+bas_htab	=	$96
+bas_home	=	$97
+bas_color	=	$a0
+bas_vtab	=	$a2
+bas_print	=	$ba
+bas_to		=	$c1
+bas_at		=	$c5
+
+bas_synerr	=	$dec9
+
+; applesoft basic routines and variables
+bas_chrget	=	$00b1
+bas_linnum	=	$0050
+bas_varpnt	=	$0083
+bas_amp		=	$03f5
+bas_chkcom	=	$debe
+bas_frmnum	=	$dd67
+bas_chknum	=	$dd6a
+bas_ptrget	=	$dfe3
+bas_getbyt	=	$e6f8	; load byte from text pointer in reg.X
+bas_getadr	=	$e752	; get address from FAC to bas_linnum
+bas_movfm	=	$eaf9 	; move value to FAC
+
+; entry point
+	lda	#$4c		; jmp opcode
+	sta	bas_amp
+	lda	#<dgr_amp
+	sta	bas_amp+1
+	lda	#>dgr_amp
+	sta	bas_amp+2
+	rts
+
+
+.proc	dgr_amp
+	ldy	#0
+@loop:
+	cmp	tokens,y
+	beq	@match
+	iny
+	cpy	#num_tokens
+	bne	@loop
+	jmp	bas_synerr
+
+@match:
+	jsr	bas_chrget	; consume token
+	lda	amp_lo,y
+	sta	@amp_addr
+	lda	amp_hi,y
+	sta	@amp_addr+1
+	jmp	(@amp_addr)
+	rts
+
+@amp_addr:
+	.word	0
+.endproc
+
+
+; &GR - dgr_init
+.proc	amp_gr
+	jsr	dgr_init
+	rts
+.endproc
+
+
+; &TEXT - dgr_exit
+.proc	amp_text
+	jsr	dgr_exit
+	rts
+.endproc
+
+
+; &COLOR=color
+.proc	amp_color
+	jsr	bas_getbyt
+	stx	color
+	rts
+.endproc
+
+
+; &HTAB x1
+.proc   amp_htab
+	jsr	bas_getbyt
+	stx	x1
+	rts
+.endproc
+
+
+; &HTAB y1
+.proc   amp_vtab
+	jsr	bas_getbyt
+	stx	y1
+	rts
+.endproc
+
+
+; &HOME - dgr_cls
+.proc	amp_home
+	jsr	dgr_cls
+	rts
+.endproc
+
+
+; &PLOT x,y - dgr_plot
+.proc	amp_plot
+	jsr	_getx1y1
+	jsr	dgr_plot
+	rts
+.endproc
+
+
+; &HLIN x1,x2 AT y1 - dgr_hline
+.proc	amp_hlin
+	jsr	bas_getbyt	; get x1
+	stx	x1
+	jsr	bas_chkcom
+	jsr	bas_getbyt	; get x2
+	stx	x2
+	jsr	bas_chkcom
+	jsr	bas_getbyt	; get y1
+	stx	y1
+	jsr	dgr_hline
+	rts
+.endproc
+
+
+; &VLIN y1,y2 at x1 - dgr_vline
+.proc	amp_vlin
+	jsr	bas_getbyt	; get y1
+	stx	y1
+	jsr	bas_chkcom
+	jsr	bas_getbyt	; get y2
+	stx	y2
+	jsr	bas_chkcom
+	jsr	bas_getbyt	; get x1
+	stx	x1
+	jsr	dgr_vline
+	rts
+@err:
+	jmp	bas_synerr
+.endproc
+
+
+; &R x1,y1,x2,y2 - dgr_rect
+.proc	amp_r
+	jsr	_getx1y1x2y2
+	jsr	dgr_rect
+	rts
+.endproc
+
+
+; &F x1,y1,x2,y2 - dgr_fillrect
+.proc	amp_f
+	jsr	_getx1y1x2y2
+	jsr	dgr_fillrect
+	rts
+.endproc
+
+
+; &DRAW src TO x1,y1,x2,y2 - dgr_bitmap
+.proc	amp_draw
+	jsr	_getsrc
+	jsr	bas_chkcom
+	jsr	_getx1y1x2y2
+	jsr	dgr_bitmap
+	rts
+.endproc
+
+
+; &XDRAW src TO x1,y1,x2,y2 - dgr_pixmap
+.proc	amp_xdraw
+	jsr	_getsrc
+	jsr	bas_chkcom
+	jsr	_getx1y1x2y2
+	jsr	dgr_pixmap
+	rts
+.endproc
+
+
+; &PRINT src - dgr_puts
+.proc	amp_print
+	jsr	_getsrc
+	jsr	dgr_puts
+	rts
+.endproc
+
+
+.proc	_getsrc
+	jsr	bas_frmnum
+	jsr	bas_getadr
+	ldx	bas_linnum
+	stx	src
+	ldx	bas_linnum+1
+	stx	src+1
+.endproc
+
+
+.proc	_getx1y1
+	jsr	bas_getbyt	; get x1
+	stx	x1
+	jsr	bas_chkcom
+	jsr	bas_getbyt	; get y1
+	stx	y1
+	rts
+.endproc
+
+
+.proc	_getx1y1x2y2
+	jsr	bas_getbyt	; get x1
+	stx	x1
+	jsr	bas_chkcom
+	jsr	bas_getbyt	; get y1
+	stx	y1
+	jsr	bas_chkcom
+	jsr	bas_getbyt	; get x2
+	stx	x2
+	jsr	bas_chkcom
+	jsr	bas_getbyt	; get y2
+	stx	y2
+	rts
+.endproc
+
+
+tokens:
+	.byte bas_color, bas_htab, bas_vtab
+	.byte bas_xdraw, bas_draw
+	.byte 'F', 'R'
+	.byte bas_vlin, bas_hlin, bas_plot
+	.byte bas_print, bas_home, bas_text, bas_gr
+tokens_end:
+
+num_tokens	=	tokens_end - tokens
+
+amp_lo:
+	.byte <amp_color, <amp_htab, <amp_vtab
+	.byte <amp_xdraw, <amp_draw
+	.byte <amp_f, <amp_r
+	.byte <amp_vlin, <amp_hlin, <amp_plot
+	.byte <amp_print, <amp_home, <amp_text, <amp_gr
+
+amp_hi:
+	.byte >amp_color, >amp_htab, >amp_vtab
+	.byte >amp_xdraw, >amp_draw
+	.byte >amp_f, >amp_r
+	.byte >amp_vlin, >amp_hlin, >amp_plot
+	.byte >amp_print, >amp_home, >amp_text, >amp_gr

@@ -1,7 +1,7 @@
 #!/bin/bash
 DIMG="dgrx.dsk"
-BAS=(demo)
-ASM=(dgrx)
+BAS=(demo demoamp)
+ASM=(dgrx dgrxamp)
 
 build_bas() {
 	echo "Building $1.abas..."
