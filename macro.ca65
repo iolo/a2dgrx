@@ -1,0 +1,21 @@
+.macro  push	r1, r2, r3, r4, r5, r6, r7
+.ifblank	r1
+	.exitmacro
+.else
+	lda	r1
+	pha
+.endif
+	push	r2, r3, r4, r5, r6, r7
+.endmacro
+
+
+.macro  pull	r1, r2, r3, r4, r5, r6, r7
+.ifblank	r1
+	.exitmacro
+.else
+	pla
+	sta	r1
+.endif
+	pull	r2, r3, r4, r5, r6, r7
+.endmacro
+
