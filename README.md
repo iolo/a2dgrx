@@ -65,5 +65,10 @@ Apple II Double Lo-Res Graphics Extension
 - &HTAB x1
 - &VTAB y1
 
+## Demo
+
+- [Download dgrx.dsk](/dgrx.dsk) and run on your Apple IIe(or later) or Emulator
+- [Run on Browser with Apple2ts Emulator](https://apple2ts.com/#https://github.com/iolo/a2dgrx/raw/refs/heads/main/dgrx.dsk)
+
 ---
 May the **SOURCE** be with you!
