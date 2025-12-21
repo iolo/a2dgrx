@@ -1,6 +1,8 @@
-; DGRX - Double lo-res graphics library for Apple II
+; DGRX - Apple II Double Lo-Res Graphics Extension
 	.org	$6000
-	.pc02
+	.pc02	; use 64c02 instructions
+
+.include	"macro.ca65"
 
 ; zero-page variables
 x1	=	$fa
@@ -28,9 +30,9 @@ dst	=	$eb 	; pointer to destination address (2 bytes)
 	jmp	dgr_puts	; $6021
 .endproc
 
-.word	pixmap			; $6024
-.word	bitmap			; $6026
-.word	fonts			; $6028
+;.word	pixmap			; $6024
+;.word	bitmap			; $6026
+;.word	fonts			; $6028
 
 ; switch to double lo-res page1
 .proc	dgr_init
@@ -83,23 +85,20 @@ dst	=	$eb 	; pointer to destination address (2 bytes)
 	ldy	aux_colors,x
 	lda	nibble_double,y
 	sta	WRAUX
-	jsr	text_cls_top
-	lda	#$A0	; space with MSB
-	jsr	text_cls_bottom
+	jsr	text_cls
 	sta	WRMAIN
 	ldx	color
 	lda	nibble_double,x
-	jsr	text_cls_top
-	lda	#$A0	; space with MSB
-	jsr	text_cls_bottom
+	jsr	text_cls
 	rts
 .endproc
 
-; clear text page1 top 20 rows(0..19)
-; @param reg.A
-.proc	text_cls_top
+; clear text page1
+; @param reg.A	- byte to fill
+; @param flag.C - 0=whole 24 rows, 1=top 20 rows(for mixed mode)
+.proc	text_cls
 	ldx	#40	; 40 bytes in a row
-@loopx:
+@loop:
 	dex
 	sta	TEXT_ADDR_0,x	; row 0
 	sta	TEXT_ADDR_1,x	; row 1
@@ -121,25 +120,14 @@ dst	=	$eb 	; pointer to destination address (2 bytes)
 	sta	TEXT_ADDR_17,x
 	sta	TEXT_ADDR_18,x
 	sta	TEXT_ADDR_19,x	; row 19
-	bne	@loopx
-
+	sta	TEXT_ADDR_20,x	; row 21
+	sta	TEXT_ADDR_21,x	; row 22
+	sta	TEXT_ADDR_22,x	; row 23
+	sta	TEXT_ADDR_23,x	; row 24
+	bne	@loop
 	rts
 .endproc
 
-; clear text page1 bottom 4 rows(20..23) for mixed mode
-; @param reg.A
-.proc	text_cls_bottom
-	ldx	#40	; 40 bytes in a row
-@loopx:
-	dex
-	sta	TEXT_ADDR_20,x	; row 20
-	sta	TEXT_ADDR_21,x	; row 20
-	sta	TEXT_ADDR_22,x	; row 20
-	sta	TEXT_ADDR_23,x	; row 20
-	bne	@loopx
-
-	rts
-.endproc
 
 ; draw a pixel
 ; @param x1
@@ -359,7 +347,6 @@ dst	=	$eb 	; pointer to destination address (2 bytes)
 ; @param y1
 ; @param width
 ; @param height
-; @param color - transparent color
 ; @param src(modified) - pointer to pixel data; 1 byte per pixel; (x2-x1+1)*(y2-y1+1) bytes
 .proc	dgr_pixmap
 	lda	x1
@@ -370,8 +357,8 @@ dst	=	$eb 	; pointer to destination address (2 bytes)
 @loop:
 	ldy	#0
 	lda	(src),y
-	cmp	@_color
-	beq	@skip	; skip transparent
+	cmp	#$10
+	bcs	@skip	; skip transparent(when hi-nibble is not zero)
 	sta	color
 	jsr 	dgr_plot
 @skip:
@@ -507,6 +494,7 @@ dst	=	$eb 	; pointer to destination address (2 bytes)
 .endproc
 
 
+
 ; draw text string
 ; @param x1(modified)
 ; @param y1(modified)
@@ -514,21 +502,35 @@ dst	=	$eb 	; pointer to destination address (2 bytes)
 ; @param src - pointer to string ends with zero
 .proc	dgr_puts
 	ldy	#0
-	lda	(src),y
 @loop:
-	sta	ch
-	jsr	dgr_putc
-	inc	x1
-	cmp	#80
-	bne	@continue
-	lda	#0
-	sta	x1
-	inc	y1
-@continue:
-	iny
 	lda	(src),y
-	bne	@loop
-
+	beq	@break
+	sta	ch
+	push	x1, y1, color, src, src+1
+	phy
+	jsr	dgr_putc
+	ply
+	pull	src+1, src, color, y1, x1
+	iny		; next char
+@no_carry:
+	lda	x1
+	clc
+	adc	#FONT_WIDTH
+	sta	x1	; next column
+	lda	WINDOW_RIGHT
+	cmp	x1
+	bcs	@loop
+	lda	WINDOW_LEFT
+	sta	x1	; carrage return
+	lda	y1
+	clc
+	adc	#FONT_HEIGHT
+	sta	y1	; line feed
+	lda	WINDOW_BOTTOM
+	asl		; *2 (two pixels in a text row)
+	cmp	y1
+	bcs	@loop
+@break:
 	rts
 .endproc
 
@@ -556,8 +558,7 @@ aux_colors:	;0, 1, 2, 3, 4, 5, 6, 7, 8, 9, A, B, C, D, E, F
 
 .include	"softswitch.ca65"
 .include	"textaddr.ca65"
-.include	"pixmap.ca65"
-.include	"bitmap.ca65"
+;.include	"pixmap.ca65"
+;.include	"bitmap.ca65"
 .include	"font.ca65"
-
 

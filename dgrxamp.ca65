@@ -1,4 +1,5 @@
-	.org $4000
+	.org	$4000
+	.pc02	; use 64c02 instructions
 
 ; zero-page variables
 x1	=	$fa
@@ -10,6 +11,7 @@ ch	=	$ff
 src	=	$ce 	; pointer to source address (2 bytes)
 dst	=	$eb 	; pointer to destination address (2 bytes)
 
+; dgr routines
 dgr_init	=	$6000
 dgr_exit	=	$6003
 dgr_cls		=	$6006
@@ -42,29 +44,32 @@ bas_at		=	$c5
 bas_synerr	=	$dec9
 
 ; applesoft basic routines and variables
-bas_chrget	=	$00b1
-bas_linnum	=	$0050
-bas_varpnt	=	$0083
-bas_amp		=	$03f5
+bas_valtyp	=	$11	; flags for last FAC operation($00=num, $ff=str) (2b)
+bas_linnum	=	$50	; line number (2b)
+bas_varpnt	=	$83	; pointer to last-used variable's value (2b)
+bas_fac		=	$9d	; floating point accumulator (6b)
+bas_chrget	=	$b1
+bas_chrgot	=	$b7
+bas_ampvec	=	$03f5
 bas_chkcom	=	$debe
-bas_frmnum	=	$dd67
-bas_chknum	=	$dd6a
-bas_ptrget	=	$dfe3
-bas_getbyt	=	$e6f8	; load byte from text pointer in reg.X
-bas_getadr	=	$e752	; get address from FAC to bas_linnum
-bas_movfm	=	$eaf9 	; move value to FAC
+bas_frmnum	=	$dd67	; Evaluate expression, make sure it is numeric
+bas_frmevl	=	$dd7b	; Evaluate the expression at TXTPTR, leaving the result in FAC.
+				; Works for both string and numeric expressions.
+bas_mkint	=	$e108	; Convert FAC to integer. Must be positive and less than 32768.
+bas_getbyt	=	$e6f8	; Evaluate expression at TXTPTR, and convert it to single byte in X-reg.
+bas_getadr	=	$e752	; Convert FAC to a 16-bit value in LINNUM.
 
 ; entry point
 	lda	#$4c		; jmp opcode
-	sta	bas_amp
-	lda	#<dgr_amp
-	sta	bas_amp+1
-	lda	#>dgr_amp
-	sta	bas_amp+2
+	sta	bas_ampvec
+	lda	#<dgr_ampvec
+	sta	bas_ampvec+1
+	lda	#>dgr_ampvec
+	sta	bas_ampvec+2
 	rts
 
 
-.proc	dgr_amp
+.proc	dgr_ampvec
 	ldy	#0
 @loop:
 	cmp	tokens,y
@@ -129,13 +134,20 @@ bas_movfm	=	$eaf9 	; move value to FAC
 ; &HOME - dgr_cls
 .proc	amp_home
 	jsr	dgr_cls
+	lda	#0
+	sta	x1
+	sta	y1
+	sta	x2
+	sta	y2
+	lda	color
+	lda	ch
 	rts
 .endproc
 
 
 ; &PLOT x,y - dgr_plot
 .proc	amp_plot
-	jsr	_getx1y1
+	jsr	_get_x1y1
 	jsr	dgr_plot
 	rts
 .endproc
@@ -148,34 +160,34 @@ bas_movfm	=	$eaf9 	; move value to FAC
 	jsr	bas_chkcom
 	jsr	bas_getbyt	; get x2
 	stx	x2
-	jsr	bas_chkcom
+	jsr	_check_bas_at
 	jsr	bas_getbyt	; get y1
 	stx	y1
 	jsr	dgr_hline
-	rts
-.endproc
-
-
-; &VLIN y1,y2 at x1 - dgr_vline
-.proc	amp_vlin
-	jsr	bas_getbyt	; get y1
-	stx	y1
-	jsr	bas_chkcom
-	jsr	bas_getbyt	; get y2
-	stx	y2
-	jsr	bas_chkcom
-	jsr	bas_getbyt	; get x1
-	stx	x1
-	jsr	dgr_vline
 	rts
 @err:
 	jmp	bas_synerr
 .endproc
 
 
+; &VLIN y1,y2 AT x1 - dgr_vline
+.proc	amp_vlin
+	jsr	bas_getbyt	; get y1
+	stx	y1
+	jsr	bas_chkcom
+	jsr	bas_getbyt	; get y2
+	stx	y2
+	jsr	_check_bas_at
+	jsr	bas_getbyt	; get x1
+	stx	x1
+	jsr	dgr_vline
+	rts
+.endproc
+
+
 ; &R x1,y1,x2,y2 - dgr_rect
 .proc	amp_r
-	jsr	_getx1y1x2y2
+	jsr	_get_x1y1x2y2
 	jsr	dgr_rect
 	rts
 .endproc
@@ -183,51 +195,76 @@ bas_movfm	=	$eaf9 	; move value to FAC
 
 ; &F x1,y1,x2,y2 - dgr_fillrect
 .proc	amp_f
-	jsr	_getx1y1x2y2
+	jsr	_get_x1y1x2y2
 	jsr	dgr_fillrect
 	rts
 .endproc
 
 
-; &DRAW src TO x1,y1,x2,y2 - dgr_bitmap
-.proc	amp_draw
-	jsr	_getsrc
-	jsr	bas_chkcom
-	jsr	_getx1y1x2y2
-	jsr	dgr_bitmap
-	rts
-.endproc
-
-
-; &XDRAW src TO x1,y1,x2,y2 - dgr_pixmap
+; &XDRAW src AT x1,y1,x2,y2 - dgr_pixmap
 .proc	amp_xdraw
-	jsr	_getsrc
-	jsr	bas_chkcom
-	jsr	_getx1y1x2y2
+	jsr	_get_src
+	jsr	_check_bas_at
+	jsr	_get_x1y1x2y2
 	jsr	dgr_pixmap
 	rts
 .endproc
 
 
-; &PRINT src - dgr_puts
-.proc	amp_print
-	jsr	_getsrc
-	jsr	dgr_puts
+; &DRAW src AT x1,y1,x2,y2 - dgr_bitmap
+.proc	amp_draw
+	jsr	_get_src
+	jsr	_check_bas_at
+	jsr	_get_x1y1x2y2
+	jsr	dgr_bitmap
 	rts
 .endproc
 
 
-.proc	_getsrc
-	jsr	bas_frmnum
-	jsr	bas_getadr
-	ldx	bas_linnum
-	stx	src
-	ldx	bas_linnum+1
-	stx	src+1
+; &PRINT expr - dgr_putc for number expr., dgr_puts for string expr.
+.proc	amp_print
+	jsr	bas_frmevl
+	bit	bas_valtyp
+	bmi	@is_str
+	; number
+	jsr	bas_mkint
+	ldx	bas_fac+4
+	stx	ch
+	jsr	dgr_putc
+	rts
+
+@is_str:
+	; applesoft basic string(length addrlo addrhi) to c string(null terminated)
+	lda	bas_fac+1
+	sta	src
+	lda	bas_fac+2
+	sta	src+1
+	ldy	bas_fac		; length of string
+	lda	(src),y		; save original char
+	pha
+	phy
+	lda	#0
+	sta	(src),y		; temp. set 0 to end of string
+	jsr	dgr_puts
+	ply
+	pla
+	sta	(src),y		; restore original char
+	rts
 .endproc
 
 
-.proc	_getx1y1
+.proc	_get_src
+	jsr	bas_frmnum
+	jsr	bas_getadr
+	lda	bas_linnum
+	sta	src
+	lda	bas_linnum+1
+	sta	src+1
+	rts
+.endproc
+
+
+.proc	_get_x1y1
 	jsr	bas_getbyt	; get x1
 	stx	x1
 	jsr	bas_chkcom
@@ -237,7 +274,7 @@ bas_movfm	=	$eaf9 	; move value to FAC
 .endproc
 
 
-.proc	_getx1y1x2y2
+.proc	_get_x1y1x2y2
 	jsr	bas_getbyt	; get x1
 	stx	x1
 	jsr	bas_chkcom
@@ -250,6 +287,17 @@ bas_movfm	=	$eaf9 	; move value to FAC
 	jsr	bas_getbyt	; get y2
 	stx	y2
 	rts
+.endproc
+
+
+.proc	_check_bas_at
+	jsr	bas_chrgot	; expect 'AT'
+	cmp	#bas_at
+	bne	@err
+	jsr	bas_chrget	; consume 'AT'
+	rts
+@err:
+	jmp	bas_synerr
 .endproc
 
 

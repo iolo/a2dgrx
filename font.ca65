@@ -99,3 +99,5 @@ fonts:
 	.byte	$6C,$00,$00
 	.byte	$A4,$A4,$A0
 
+FONT_WIDTH	= 4
+FONT_HEIGHT	= 6
